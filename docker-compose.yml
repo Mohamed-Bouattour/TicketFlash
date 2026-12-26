@@ -128,6 +128,30 @@ services:
       <<: *health
       test: ["CMD-SHELL", "curl -fs http://localhost:8083/actuator/health || exit 1"]
 
+  # Option : docker compose --profile notification up -d
+  notification-db:
+    <<: *mysql
+    profiles: ["notification"]
+    ports: ["127.0.0.1:3310:3306"]
+    environment: { MYSQL_DATABASE: notification, MYSQL_USER: ticket, MYSQL_PASSWORD: ticket, MYSQL_ROOT_PASSWORD: root }
+    volumes: ["notification-data:/var/lib/mysql"]
+
+  notification-service:
+    <<: *java
+    profiles: ["notification"]
+    build: ./notification-service
+    ports: ["127.0.0.1:8084:8084"]
+    environment:
+      <<: *java-env
+      SPRING_DATASOURCE_URL: jdbc:mysql://notification-db:3306/notification?connectionTimeZone=UTC
+      SPRING_RABBITMQ_HOST: rabbitmq
+    depends_on:
+      notification-db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "curl -fs http://localhost:8084/actuator/health || exit 1"]
+
   # Demarre en dernier : toutes les queues existent avant la premiere requete
   api-gateway:
     <<: *java
@@ -156,3 +180,4 @@ volumes:
   catalog-data:
   booking-data:
   payment-data:
+  notification-data:

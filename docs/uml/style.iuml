@@ -1,0 +1,21 @@
+skinparam defaultFontName Verdana
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam ArrowColor #334155
+skinparam componentStyle uml2
+skinparam component {
+  BackgroundColor #E8F0FE
+  BorderColor #1E3A8A
+}
+skinparam database {
+  BackgroundColor #FEF3C7
+  BorderColor #92400E
+}
+skinparam queue {
+  BackgroundColor #DCFCE7
+  BorderColor #166534
+}
+skinparam node {
+  BackgroundColor #F8FAFC
+  BorderColor #475569
+}

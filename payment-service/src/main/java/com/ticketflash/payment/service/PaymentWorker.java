@@ -11,6 +11,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -19,16 +20,18 @@ import org.springframework.stereotype.Component;
 public class PaymentWorker {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentWorker.class);
-    private static final int MAX_CALLS = 20; // appels simultanes au prestataire
 
     private final PaymentService service;
     private final ProviderClient provider;
-    private final ExecutorService pool = Executors.newFixedThreadPool(MAX_CALLS);
-    private final Semaphore freeSlots = new Semaphore(MAX_CALLS);
+    private final ExecutorService pool;
+    private final Semaphore freeSlots; // limite les appels simultanes
 
-    public PaymentWorker(PaymentService service, ProviderClient provider) {
+    public PaymentWorker(PaymentService service, ProviderClient provider,
+                         @Value("${ticketflash.provider.max-calls}") int maxCalls) {
         this.service = service;
         this.provider = provider;
+        this.pool = Executors.newFixedThreadPool(maxCalls);
+        this.freeSlots = new Semaphore(maxCalls);
     }
 
     @Scheduled(fixedDelayString = "${ticketflash.worker-delay}")

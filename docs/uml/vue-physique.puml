@@ -1,0 +1,51 @@
+@startuml vue-physique
+!include style.iuml
+skinparam nodesep 25
+skinparam ranksep 45
+node "<<device>> Navigateur / mobile" as C
+node "Zone publique" {
+  node "<<node>> Répartiteur de charge (TLS)" as LB
+}
+node "Zone interne (non accessible depuis Internet)" {
+  node "<<container>> x3" as NG { 
+    artifact "api-gateway" as G
+  }
+  node "<<container>> x10" as NC {
+    artifact "catalog-service" as CAT
+  }
+  node "<<container>> x4" as NB {
+    artifact "booking-service" as BOO
+  }
+  node "<<container>> x8" as NP {
+    artifact "payment-service" as PAY
+  }
+  node "<<container>> x2" as NN {
+    artifact "notification-service" as NOT
+  }
+  node "<<node>> x3" as NM {
+    queue "RabbitMQ" as MQ
+  }
+  database "Redis" as R
+  database "MySQL catalog\nprimaire + réplique" as D1
+  database "MySQL booking\nprimaire + réplique" as D2
+  database "MySQL payment\nprimaire + réplique" as D3
+  database "MySQL notification\nprimaire + réplique" as D4
+}
+node "<<external>> payment-provider" as EXT #FEE2E2
+
+C --> LB : HTTPS
+LB --> G : HTTP
+G -left-> R : compteurs
+G --> CAT : HTTP
+G --> BOO : HTTP
+G --> PAY : HTTP
+CAT --> D1 : JDBC
+BOO --> D2 : JDBC
+PAY --> D3 : JDBC
+NOT --> D4 : JDBC
+CAT ..> MQ : AMQP
+BOO ..> MQ : AMQP
+PAY ..> MQ : AMQP
+MQ ..> NOT : AMQP
+PAY --> EXT : HTTPS
+@enduml

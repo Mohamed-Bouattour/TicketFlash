@@ -1,0 +1,42 @@
+@startuml rabbitmq
+!include style.iuml
+left to right direction
+skinparam ranksep 90
+component "catalog-service" as P1
+component "booking-service" as P2
+component "payment-service" as P3
+rectangle "exchange topic\n**ticket.events**" as EX #DCFCE7
+queue "booking.show-published" as Q1
+queue "booking.payment-completed" as Q2
+queue "booking.payment-failed" as Q3
+queue "payment.seat-reserved" as Q4
+queue "payment.seat-released" as Q5
+queue "catalog.seat-reserved" as Q6
+queue "catalog.seat-released" as Q7
+queue "catalog.seat-sold" as Q8
+queue "notification.seat-sold" as Q9
+rectangle "exchange direct\n**ticket.dlx**" as DLX #FEE2E2
+queue "<nom de la queue>.dlq\n(une par queue)" as DLQ #FEE2E2
+P1 --> EX : show.published
+P2 --> EX : seat.reserved\nseat.released\nseat.sold
+P3 --> EX : payment.completed\npayment.failed
+EX --> Q1 : show.published
+EX --> Q2 : payment.completed
+EX --> Q3 : payment.failed
+EX --> Q4 : seat.reserved
+EX --> Q5 : seat.released
+EX --> Q6 : seat.reserved
+EX --> Q7 : seat.released
+EX --> Q8 : seat.sold
+EX --> Q9 : seat.sold
+Q1 ..> DLX
+Q2 ..> DLX
+Q3 ..> DLX
+Q4 ..> DLX
+Q5 ..> DLX : après 3 essais
+Q6 ..> DLX
+Q7 ..> DLX
+Q8 ..> DLX
+Q9 ..> DLX
+DLX --> DLQ
+@enduml

@@ -1,0 +1,34 @@
+@startuml sequence-achat
+!include style.iuml
+hide footbox
+actor Client as C
+participant "api-gateway" as G
+participant "booking-service" as B
+queue "RabbitMQ" as MQ
+participant "payment-service" as P
+participant "payment-provider" as X
+participant "catalog-service" as K
+C -> G : POST /api/bookings (JWT, Idempotency-Key)
+G -> B : X-User-Id
+B -> B : UPDATE seat ... WHERE status = 'AVAILABLE'
+B --> C : 201 HELD, expire dans 10 min
+B ->> MQ : SeatReserved
+MQ ->> P : SeatReserved
+MQ ->> K : SeatReserved (place HELD)
+C -> G : POST /api/payments
+G -> P : X-User-Id
+P --> C : 202 PENDING
+P -> X : PUT /charges/{bookingId}
+X --> P : SUCCEEDED (jusqu'a 8 s)
+P ->> MQ : PaymentCompleted
+MQ ->> B : PaymentCompleted
+alt place encore HELD et non expirée
+  B -> B : UPDATE ... SET status = 'SOLD'
+  B ->> MQ : SeatSold
+  MQ ->> K : SeatSold (place SOLD)
+else trop tard
+  B ->> MQ : SeatReleased
+  MQ ->> P : SeatReleased
+  P -> X : PUT /refunds/{bookingId}
+end
+@enduml

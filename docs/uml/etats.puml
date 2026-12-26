@@ -1,0 +1,10 @@
+@startuml etats
+!include style.iuml
+left to right direction
+state "Place (booking-service)" as S {
+  [*] --> AVAILABLE : ShowPublished
+  AVAILABLE --> HELD : réservation
+  HELD --> SOLD : PaymentCompleted\navant 10 min
+  HELD --> AVAILABLE : expiration ou\npaiement refusé
+}
+@enduml

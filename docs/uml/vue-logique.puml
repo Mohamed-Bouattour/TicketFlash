@@ -1,0 +1,35 @@
+@startuml vue-logique
+!include style.iuml
+skinparam nodesep 70
+skinparam ranksep 75
+actor "Client /\nOrganisateur" as C
+component "api-gateway" as G
+component "catalog-service" as CAT
+component "booking-service" as BOO
+component "payment-service" as PAY
+component "notification-service\n(option)" as NOT
+queue "RabbitMQ\nticket.events" as MQ
+database "catalog" as D1
+database "booking" as D2
+database "payment" as D3
+database "notification" as D4
+component "payment-provider\n(tiers simulé)" as EXT #FEE2E2
+
+C --> G : REST
+G --> CAT : /api/shows
+G --> BOO : /api/bookings
+G --> PAY : /api/payments
+CAT <..> MQ : publie ShowPublished\nconsomme SeatReserved,\nSeatReleased, SeatSold
+BOO <..> MQ : publie SeatReserved,\nSeatReleased, SeatSold\nconsomme ShowPublished,\nPaymentCompleted, PaymentFailed
+PAY <..> MQ : publie PaymentCompleted,\nPaymentFailed\nconsomme SeatReserved,\nSeatReleased
+MQ ..> NOT : consomme SeatSold
+PAY -right-> EXT : HTTP
+CAT -left- D1
+BOO -right- D2
+PAY -- D3
+NOT -right- D4
+legend bottom
+  Trait plein : appel synchrone (HTTP). Pointillé : événement asynchrone.
+  Chaque service possède sa base. Les queues sont détaillées dans le schéma RabbitMQ.
+endlegend
+@enduml
