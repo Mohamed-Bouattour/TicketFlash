@@ -1,0 +1,157 @@
+# Lance tout TicketFlash : docker compose up -d --build
+# Memoire limitee pour un PC de 14 Go (total des limites : environ 4 Go).
+name: ticketflash
+
+x-mysql: &mysql
+  image: mysql:8.4
+  # Reglages "petite memoire" pour la demo, pas pour la production
+  command: --innodb-buffer-pool-size=64M --performance-schema=OFF --skip-log-bin --max-connections=60
+  mem_limit: 450m
+  restart: unless-stopped
+  healthcheck:
+    # -h 127.0.0.1 : ne repond qu'une fois l'initialisation terminee
+    test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uticket -pticket --silent"]
+    interval: 5s
+    timeout: 5s
+    retries: 40
+
+x-java: &java
+  mem_limit: 420m
+  restart: unless-stopped
+
+x-java-env: &java-env
+  JAVA_TOOL_OPTIONS: "-Xmx160m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1"
+
+x-healthcheck: &health
+  interval: 5s
+  timeout: 5s
+  retries: 40
+
+services:
+  # ---------- Infrastructure ----------
+  rabbitmq:
+    image: rabbitmq:4-management
+    hostname: rabbitmq            # nom fixe : les messages survivent a un redemarrage
+    ports: ["127.0.0.1:5672:5672", "127.0.0.1:15672:15672"]
+    environment: { RABBITMQ_DEFAULT_USER: ticket, RABBITMQ_DEFAULT_PASS: ticket }
+    volumes: ["rabbitmq-data:/var/lib/rabbitmq"]
+    mem_limit: 400m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --maxmemory 32mb --maxmemory-policy allkeys-lru --save ""
+    mem_limit: 64m
+    restart: unless-stopped
+    healthcheck:
+      <<: *health
+      test: ["CMD", "redis-cli", "ping"]
+
+  catalog-db:
+    <<: *mysql
+    ports: ["127.0.0.1:3307:3306"]
+    environment: { MYSQL_DATABASE: catalog, MYSQL_USER: ticket, MYSQL_PASSWORD: ticket, MYSQL_ROOT_PASSWORD: root }
+    volumes: ["catalog-data:/var/lib/mysql"]
+
+  booking-db:
+    <<: *mysql
+    ports: ["127.0.0.1:3308:3306"]
+    environment: { MYSQL_DATABASE: booking, MYSQL_USER: ticket, MYSQL_PASSWORD: ticket, MYSQL_ROOT_PASSWORD: root }
+    volumes: ["booking-data:/var/lib/mysql"]
+
+  payment-db:
+    <<: *mysql
+    ports: ["127.0.0.1:3309:3306"]
+    environment: { MYSQL_DATABASE: payment, MYSQL_USER: ticket, MYSQL_PASSWORD: ticket, MYSQL_ROOT_PASSWORD: root }
+    volumes: ["payment-data:/var/lib/mysql"]
+
+  # Prestataire de paiement simule : lent, en panne ou refusant selon le mode choisi
+  payment-provider:
+    build: ./payment-provider
+    ports: ["127.0.0.1:8090:8090"]
+    environment: { JAVA_TOOL_OPTIONS: "-Xmx32m -XX:+UseSerialGC" }
+    mem_limit: 128m
+    restart: unless-stopped
+
+  # ---------- Services metier ----------
+  catalog-service:
+    <<: *java
+    build: ./catalog-service
+    ports: ["127.0.0.1:8081:8081"]
+    environment:
+      <<: *java-env
+      SPRING_DATASOURCE_URL: jdbc:mysql://catalog-db:3306/catalog?connectionTimeZone=UTC&rewriteBatchedStatements=true
+      SPRING_RABBITMQ_HOST: rabbitmq
+    depends_on:
+      catalog-db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "curl -fs http://localhost:8081/actuator/health || exit 1"]
+
+  booking-service:
+    <<: *java
+    build: ./booking-service
+    ports: ["127.0.0.1:8082:8082"]
+    environment:
+      <<: *java-env
+      SPRING_DATASOURCE_URL: jdbc:mysql://booking-db:3306/booking?connectionTimeZone=UTC&rewriteBatchedStatements=true
+      SPRING_RABBITMQ_HOST: rabbitmq
+      # 10 minutes selon le sujet ; reglable pour montrer l'expiration en demo
+      TICKETFLASH_HOLD_DURATION: ${HOLD_DURATION:-10m}
+    depends_on:
+      booking-db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "curl -fs http://localhost:8082/actuator/health || exit 1"]
+
+  payment-service:
+    <<: *java
+    build: ./payment-service
+    ports: ["127.0.0.1:8083:8083"]
+    environment:
+      <<: *java-env
+      SPRING_DATASOURCE_URL: jdbc:mysql://payment-db:3306/payment?connectionTimeZone=UTC
+      SPRING_RABBITMQ_HOST: rabbitmq
+      TICKETFLASH_PROVIDER_URL: http://payment-provider:8090
+    depends_on:
+      payment-db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      payment-provider: { condition: service_started }
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "curl -fs http://localhost:8083/actuator/health || exit 1"]
+
+  # Demarre en dernier : toutes les queues existent avant la premiere requete
+  api-gateway:
+    <<: *java
+    build: ./api-gateway
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      <<: *java-env
+      SPRING_DATA_REDIS_HOST: redis
+      TICKETFLASH_CATALOG_URL: http://catalog-service:8081
+      TICKETFLASH_BOOKING_URL: http://booking-service:8082
+      TICKETFLASH_PAYMENT_URL: http://payment-service:8083
+      # Secret de developpement seulement : a remplacer en production
+      TICKETFLASH_JWT_SECRET: ${JWT_SECRET:-ticketflash-secret-de-dev-a-changer-32c}
+    depends_on:
+      redis: { condition: service_healthy }
+      catalog-service: { condition: service_healthy }
+      booking-service: { condition: service_healthy }
+      payment-service: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "curl -fs http://localhost:8080/actuator/health || exit 1"]
+
+volumes:
+  rabbitmq-data:
+  catalog-data:
+  booking-data:
+  payment-data:
