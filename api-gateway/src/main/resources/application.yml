@@ -1,0 +1,60 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  data:
+    redis:
+      host: localhost
+      timeout: 1s
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 2000   # ms
+            response-timeout: 5s
+          routes:
+            # Lecture du catalogue : limite large, par adresse IP
+            - id: catalog
+              uri: ${ticketflash.catalog-url}
+              predicates:
+                - Path=/api/shows/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 50   # requetes par seconde
+                    redis-rate-limiter.burstCapacity: 100  # rafale acceptee
+            # Reservation : limite stricte, par client connecte
+            - id: booking
+              uri: ${ticketflash.booking-url}
+              predicates:
+                - Path=/api/bookings/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 5
+                    redis-rate-limiter.burstCapacity: 10
+            - id: payment
+              uri: ${ticketflash.payment-url}
+              predicates:
+                - Path=/api/payments/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 5
+                    redis-rate-limiter.burstCapacity: 10
+
+ticketflash:
+  catalog-url: http://localhost:8081
+  booking-url: http://localhost:8082
+  payment-url: http://localhost:8083
+  # Secret de developpement : a remplacer en production (32 caracteres au moins)
+  jwt-secret: ticketflash-secret-de-dev-a-changer-32c
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
